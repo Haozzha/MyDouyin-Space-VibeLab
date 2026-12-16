@@ -1,7 +1,7 @@
 # MyDouyin Space for PICO VibeLab
 
 This repository is the standalone Android export of [MyDouyin Space](https://github.com/Haozzha/MyDouyin-Space).
-Source commit: [`2ed31807a2b327228ef49f7faebef7b80c6d5aab`](https://github.com/Haozzha/MyDouyin-Space/commit/2ed31807a2b327228ef49f7faebef7b80c6d5aab).
+Source commit: [`974a6596ef63fae4fefd3443703dfeb9be8160de`](https://github.com/Haozzha/MyDouyin-Space/commit/974a6596ef63fae4fefd3443703dfeb9be8160de).
 
 ## Build
 
@@ -22,7 +22,7 @@ Make changes in the [development repository](https://github.com/Haozzha/MyDouyin
 Run `node scripts/export-pico-vibelab.mjs --out /path/to/new/export` there.
 The exporter builds the ARM64 Go core with the Android NDK and verifies JNI exports and 16 KB ELF alignment.
 `SOURCE_PROVENANCE.json` records the source commit and packaged library SHA-256.
-See [the export guide](https://github.com/Haozzha/MyDouyin-Space/blob/2ed31807a2b327228ef49f7faebef7b80c6d5aab/space/vibelab/README.md) for requirements.
+See [the export guide](https://github.com/Haozzha/MyDouyin-Space/blob/974a6596ef63fae4fefd3443703dfeb9be8160de/space/vibelab/README.md) for requirements.
 
 ## Attribution
 
