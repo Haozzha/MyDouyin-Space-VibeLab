@@ -1,0 +1,15 @@
+{
+  "sourceRepository": "https://github.com/Haozzha/MyDouyin-Space",
+  "sourceCommit": "2ed31807a2b327228ef49f7faebef7b80c6d5aab",
+  "sourceDirty": false,
+  "applicationId": "dev.margbug.mydouyin.space",
+  "versionName": "0.4.0-space",
+  "versionCode": 5,
+  "nativeLibrary": {
+    "path": "app/src/main/jniLibs/arm64-v8a/libmydouyin_core.so",
+    "sha256": "564689fee6f9b7a100e21776bbad82a776b89e918a990cbe1d50dd30e06d8d47",
+    "buildScript": "scripts/build-android-tv-core.sh",
+    "sourcePackage": "./cmd/tvcore",
+    "abi": "arm64-v8a"
+  }
+}
