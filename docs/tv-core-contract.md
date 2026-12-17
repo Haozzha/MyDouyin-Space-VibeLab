@@ -262,14 +262,24 @@ object CoreBridge {
 
 ### `PlayQueue`
 
-`POST /api/v1/play/queue` 接收 `{items: PlayRequest[]}`，返回
-`{id: string, urls: string[]}`。URL 顺序与请求一致，创建时不解析视频。
-每个地址的首次 `GET` 或 `HEAD` 才解析对应视频，然后以 HTTP 307 跳转到
+`POST /api/v1/play/queue` 接收 `{items: PlayRequest[], prepareIndex?: number}`，返回
+`{id: string, urls: string[]}`。URL 顺序与请求一致。传入 `prepareIndex` 时，
+Core 在返回前解析该位置的视频；准备失败或创建请求取消时释放新列表。
+不传 `prepareIndex` 时，创建只注册列表。
+
+其他视频在对应地址的首次 `GET` 或 `HEAD` 时解析，然后以 HTTP 307 跳转到
 现有回环媒体代理，保留 Range 与 HLS 支持。单次解析的超时为 60 秒。
-解析失败或请求取消后，同一地址可以重试。
+播放器请求取消只停止当前请求等待，列表继续持有正在进行的解析，
+同一地址的重试共用该结果。解析失败后，同一地址可以重新解析。
+
+已准备的视频按实际 `streamType` 使用 `stream.m3u8` 或 `stream.mpd` 后缀。
+YouTube 的直播与点播适配器均输出 HLS，因此尚未解析的 YouTube 项也使用
+`stream.m3u8`，让外部播放器在重定向之前选择 HLS 播放管线。
+其他尚未解析的来源与渐进式视频使用 `stream`。三个地址形式均支持 `GET`、
+`HEAD` 和相同的媒体代理重定向，原有 `stream` 地址继续有效。
 
 创建与 `DELETE /api/v1/play/queue/{id}` 使用普通 API Bearer 认证。
-返回的 `/play-queue/{随机标识}/{index}/stream` 地址只在设备回环接口可用，
+返回的 `/play-queue/{随机标识}/{index}/{stream地址}` 只在设备回环接口可用，
 使用独立随机标识授权读取，不向外部播放器交出 API Token。
 
 每个列表最多 128 条，Core 最多保留两个列表；新建第三个会释放最早的列表。

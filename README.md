@@ -1,7 +1,7 @@
-# MyDouyin Space for PICO VibeLab
+# MVideo Space for PICO VibeLab
 
-This repository is the standalone Android export of [MyDouyin Space](https://github.com/Haozzha/MyDouyin-Space).
-Source commit: [`155468583ef6047d10247e19e546e45b79e1e900`](https://github.com/Haozzha/MyDouyin-Space/commit/155468583ef6047d10247e19e546e45b79e1e900).
+This repository is the standalone Android export of [MVideo Space](https://github.com/Haozzha/MyDouyin-Space).
+Source commit: [`207a2cf5c19acc60d3cf3cbd07dc3ae1b6eb4884`](https://github.com/Haozzha/MyDouyin-Space/commit/207a2cf5c19acc60d3cf3cbd07dc3ae1b6eb4884).
 
 ## Build
 
@@ -22,9 +22,9 @@ Make changes in the [development repository](https://github.com/Haozzha/MyDouyin
 Run `node scripts/export-pico-vibelab.mjs --out /path/to/new/export` there.
 The exporter builds the ARM64 Go core with the Android NDK and verifies JNI exports and 16 KB ELF alignment.
 `SOURCE_PROVENANCE.json` records the source commit and packaged library SHA-256.
-See [the export guide](https://github.com/Haozzha/MyDouyin-Space/blob/155468583ef6047d10247e19e546e45b79e1e900/space/vibelab/README.md) for requirements.
+See [the export guide](https://github.com/Haozzha/MyDouyin-Space/blob/207a2cf5c19acc60d3cf3cbd07dc3ae1b6eb4884/space/vibelab/README.md) for requirements.
 
 ## Attribution
 
-MyDouyin Space is derived from [margbug01/MyDouyin](https://github.com/margbug01/MyDouyin).
+MVideo Space is derived from [margbug01/MyDouyin](https://github.com/margbug01/MyDouyin).
 See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

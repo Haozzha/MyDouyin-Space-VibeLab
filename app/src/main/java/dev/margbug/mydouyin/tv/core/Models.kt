@@ -203,7 +203,7 @@ data class PlayRequest(
 )
 
 @Serializable
-data class PlayQueueRequest(val items: List<PlayRequest>)
+data class PlayQueueRequest(val items: List<PlayRequest>, val prepareIndex: Int? = null)
 
 @Serializable
 data class PlayQueue(val id: String, val urls: List<String>)

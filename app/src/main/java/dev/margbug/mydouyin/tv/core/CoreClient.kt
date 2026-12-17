@@ -120,8 +120,8 @@ class CoreClient(
     // --- playback ---
 
     suspend fun play(request: PlayRequest): PlaySession = post(v1("play"), request)
-    suspend fun createPlayQueue(items: List<PlayRequest>): PlayQueue =
-        post(v1("play", "queue"), PlayQueueRequest(items))
+    suspend fun createPlayQueue(items: List<PlayRequest>, prepareIndex: Int? = null): PlayQueue =
+        post(v1("play", "queue"), PlayQueueRequest(items, prepareIndex))
 
     suspend fun deletePlayQueue(id: String) { send<Unit>("DELETE", v1("play", "queue", id)) }
     suspend fun reportProgress(report: ProgressReport) { post<ProgressReport, Unit>(v1("play", "progress"), report) }

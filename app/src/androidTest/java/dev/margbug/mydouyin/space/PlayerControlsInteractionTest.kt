@@ -69,15 +69,42 @@ class PlayerControlsInteractionTest {
         awaitSize(900, 1200)
         seekWithAccessibility(0.4f)
         assertPaused()
-        captureVideo("portrait-seek")
-
-        click("窗口内全屏")
-        awaitMain("Window fullscreen did not open") { app.store.windowFullscreen }
         dragProgress(0.6f)
         assertPaused()
-        captureVideo("fullscreen-seek")
+        captureVideo("portrait-seek")
+
+        val fullscreenPosition = onMain { app.store.playback.positionMs() }
+        val fullscreenPlayer = onMain { app.store.playback.player }
+        click("窗口内全屏")
+        awaitMain("Window fullscreen did not open") { app.store.windowFullscreen }
+        target("退出窗口内全屏")
+        val hiddenControls = listOf(
+            "播放", "暂停", "播放进度", "上一个视频", "下一个视频",
+            "关闭视频", "窗口内全屏", "在 PICO 视窗中播放", "详情", "评论", "横屏", "竖屏",
+            "视频列表", "正在播放", "观看记录", "手机助手", "账号", "设置",
+        )
+        await("Window fullscreen retained normal controls") {
+            hiddenControls.none { targetOrNull(it, requireEnabled = false) != null }
+        }
+        assertPaused()
+        onMain {
+            assertSame(fullscreenPlayer, app.store.playback.player)
+            assertSame(session, app.store.playback.session)
+            assertTrue(abs(app.store.playback.positionMs() - fullscreenPosition) < 100)
+        }
+        captureVideo("fullscreen-video")
         click("退出窗口内全屏")
         awaitMain("Window fullscreen did not close") { !app.store.windowFullscreen }
+        awaitSize(900, 1200)
+        target("播放")
+        target("播放进度")
+        onMain {
+            assertSame(fullscreenPlayer, app.store.playback.player)
+            assertTrue(abs(app.store.playback.positionMs() - fullscreenPosition) < 100)
+        }
+        seekWithAccessibility(0.3f)
+        assertPaused()
+        evidence += "fullscreen hid normal controls and restored portrait controls without changing the paused session"
 
         val pausedPosition = onMain { app.store.playback.positionMs() }
         click("播放")

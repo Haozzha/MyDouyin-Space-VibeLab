@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -87,6 +88,7 @@ import com.pico.spatial.ui.design.windows.CoachmarkDirection
 import com.pico.spatial.ui.design.windows.Sheet
 import com.pico.spatial.ui.design.windows.SimpleCoachmark
 import com.pico.spatial.ui.design.windows.TabBar
+import com.pico.spatial.ui.foundation.layout.offset
 import com.pico.spatial.ui.platform.resize.SpatialContainerUtils
 import dev.margbug.mydouyin.space.ContentPage
 import dev.margbug.mydouyin.space.LibraryPage
@@ -101,6 +103,7 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.abs
 
 internal val Foreground: Color
     @Composable get() = PicoTheme.colorScheme.labelPrimary
@@ -109,13 +112,46 @@ internal val Muted: Color
 internal val Accent: Color
     @Composable get() = PicoTheme.colorScheme.interaction
 
+private sealed interface VideoWindowFit {
+    data object Waiting : VideoWindowFit
+    data class Resizing(val size: DpSize) : VideoWindowFit
+    data object Complete : VideoWindowFit
+    data object Manual : VideoWindowFit
+}
+
+private data class DetailWindow(
+    val librarySize: DpSize,
+    val sessionId: String?,
+    val aspectRatio: Float,
+    val fit: VideoWindowFit = VideoWindowFit.Waiting,
+    val maximumSize: DpSize = WindowLayout.maximum,
+)
+
+private data class VideoViewport(val window: DpSize, val size: DpSize) {
+    val chrome: DpSize get() = DpSize(window.width - size.width, window.height - size.height)
+}
+
+private fun DpSize.closeTo(other: DpSize): Boolean =
+    abs(width.value - other.width.value) <= 1f && abs(height.value - other.height.value) <= 1f
+
 @Composable
 fun HomePage() {
-    val application = LocalContext.current.applicationContext as SpatialApplication
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val application = context.applicationContext as SpatialApplication
     val store = application.store
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val hasVideo = store.selected != null || store.playback.session != null
     var detailSheet by remember { mutableStateOf(false) }
+    var detailWindow by remember { mutableStateOf<DetailWindow?>(null) }
+    var videoViewport by remember { mutableStateOf<VideoViewport?>(null) }
+    var beforeFullscreen by remember { mutableStateOf<DpSize?>(null) }
+    fun resize(size: DpSize): Boolean =
+        SpatialContainerUtils.resizeCurrentWindowContainer(
+            context, with(density) { size.width.roundToPx() }, with(density) { size.height.roundToPx() },
+        ).also { accepted ->
+            if (!accepted) store.message = "暂时无法调整窗口尺寸"
+        }
     val libraryState = key(store.mode, store.page, store.channel, store.filters) {
         rememberLazyGridState()
     }
@@ -145,7 +181,69 @@ fun HomePage() {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val windowSize = DpSize(maxWidth, maxHeight)
-        val inlineDetails = maxWidth >= 1280.dp && maxHeight >= 900.dp
+        val sessionId = store.playback.session?.sessionId
+        val videoAspect = store.playback.videoAspect
+        LaunchedEffect(store.windowFullscreen, videoAspect) {
+            if (store.windowFullscreen) {
+                if (beforeFullscreen == null) beforeFullscreen = windowSize
+                detailSheet = false
+                WindowLayout.fitVideo(videoAspect, DpSize.Zero)?.let { target ->
+                    if (!windowSize.closeTo(target)) resize(target)
+                }
+            } else {
+                beforeFullscreen?.let { previousSize ->
+                    if (store.contentPage == ContentPage.PLAYER) {
+                        detailWindow = detailWindow?.let { detail ->
+                            if (detail.fit == VideoWindowFit.Manual) detail
+                            else detail.copy(fit = VideoWindowFit.Complete)
+                        }
+                        resize(previousSize)
+                    }
+                }
+                beforeFullscreen = null
+            }
+        }
+        LaunchedEffect(store.contentPage, sessionId, videoAspect) {
+            val previous = detailWindow
+            if (store.contentPage == ContentPage.LIBRARY) {
+                if (previous != null) resize(previous.librarySize)
+                detailWindow = null
+                videoViewport = null
+            } else if (previous == null || previous.sessionId != sessionId) {
+                detailWindow = DetailWindow(previous?.librarySize ?: windowSize, sessionId, videoAspect)
+            } else if (previous.aspectRatio != videoAspect && previous.fit != VideoWindowFit.Manual) {
+                detailWindow = previous.copy(aspectRatio = videoAspect, fit = VideoWindowFit.Waiting)
+            }
+        }
+        LaunchedEffect(detailWindow, videoViewport, windowSize, store.windowFullscreen, store.playbackDestination, store.resolving) {
+            val detail = detailWindow ?: return@LaunchedEffect
+            val viewport = videoViewport ?: return@LaunchedEffect
+            if (detail.sessionId == null || store.resolving || store.windowFullscreen ||
+                store.playbackDestination != PlaybackDestination.EMBEDDED ||
+                detail.fit == VideoWindowFit.Manual || detail.fit == VideoWindowFit.Complete
+            ) return@LaunchedEffect
+            val pending = (detail.fit as? VideoWindowFit.Resizing)?.size
+            if (pending != null && !windowSize.closeTo(pending)) {
+                delay(500)
+                val maximum = WindowLayout.maximumAfterResize(pending, windowSize, detail.maximumSize)
+                detailWindow = if (maximum == detail.maximumSize) detail.copy(fit = VideoWindowFit.Complete)
+                else detail.copy(maximumSize = maximum, fit = VideoWindowFit.Waiting)
+                return@LaunchedEffect
+            }
+            if (!viewport.window.closeTo(windowSize)) return@LaunchedEffect
+            val target = WindowLayout.fitVideo(detail.aspectRatio, viewport.chrome, detail.maximumSize)
+            if (target == null) {
+                detailWindow = detail.copy(fit = VideoWindowFit.Complete)
+                return@LaunchedEffect
+            }
+            if (viewport.window.closeTo(target)) {
+                detailWindow = detail.copy(fit = VideoWindowFit.Complete)
+            } else {
+                detailWindow = detail.copy(fit = VideoWindowFit.Resizing(target))
+                if (!resize(target)) detailWindow = detail.copy(fit = VideoWindowFit.Complete)
+            }
+        }
+        val measureVideo: (DpSize) -> Unit = { size -> videoViewport = VideoViewport(windowSize, size) }
         if (!store.windowFullscreen && store.core is Load.Ready) {
             NavigationCapsule(
                 store = store,
@@ -161,49 +259,57 @@ fun HomePage() {
                 },
             )
         }
-        Column(Modifier.fillMaxSize().padding(if (store.windowFullscreen) 16.dp else 24.dp)) {
-            if (!store.windowFullscreen) {
-                Header(store, windowSize = windowSize) {
-                    store.contentPage = ContentPage.LIBRARY
-                    detailSheet = false
-                }
+        if (store.windowFullscreen) {
+            FullscreenViewer(store)
+        } else {
+            Column(Modifier.fillMaxSize().padding(24.dp)) {
+                Header(
+                    store, windowSize = windowSize,
+                    onResize = { size ->
+                        if (resize(size)) {
+                            detailWindow = detailWindow?.copy(librarySize = size, fit = VideoWindowFit.Manual)
+                        }
+                    },
+                    onBrowse = {
+                        store.contentPage = ContentPage.LIBRARY
+                        detailSheet = false
+                    },
+                )
                 Spacer(Modifier.height(16.dp))
-            }
-            when (val core = store.core) {
-                Load.Loading -> Status("正在连接内容服务", busy = true, modifier = Modifier.weight(1f).fillMaxWidth())
-                is Load.Failed -> Status(core.message, modifier = Modifier.weight(1f).fillMaxWidth(), retry = store::start)
-                is Load.Ready -> when {
-                    store.windowFullscreen -> Viewer(
-                        store, Modifier.weight(1f).fillMaxWidth(), onClose = closeVideo, showDetails = false,
-                    )
-                    store.contentPage == ContentPage.LIBRARY -> Library(
-                        store, Modifier.weight(1f).fillMaxWidth(), libraryState,
-                    ) { card ->
-                        store.open(card)
-                        if (store.selected == card) {
-                            detailSheet = false
-                            store.contentPage = ContentPage.PLAYER
+                when (val core = store.core) {
+                    Load.Loading -> Status("正在连接内容服务", busy = true, modifier = Modifier.weight(1f).fillMaxWidth())
+                    is Load.Failed -> Status(core.message, modifier = Modifier.weight(1f).fillMaxWidth(), retry = store::start)
+                    is Load.Ready -> when {
+                        store.contentPage == ContentPage.LIBRARY -> Library(
+                            store, Modifier.weight(1f).fillMaxWidth(), libraryState, WindowLayout.galleryColumns(windowSize),
+                        ) { card ->
+                            store.open(card)
+                            if (store.selected == card) {
+                                detailSheet = false
+                                store.contentPage = ContentPage.PLAYER
+                            }
+                        }
+                        else -> Viewer(
+                            store, Modifier.weight(1f).fillMaxWidth(), onClose = closeVideo, onVideoSize = measureVideo,
+                        ) {
+                            detailSheet = true
                         }
                     }
-                    else -> Viewer(
-                        store, Modifier.weight(1f).fillMaxWidth(), onClose = closeVideo, showDetails = inlineDetails,
-                    ) {
-                        detailSheet = true
-                    }
                 }
-            }
-            store.message?.let { text ->
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 12.dp)
-                        .background(PicoTheme.colorScheme.fillSecondary).padding(start = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Label(text, Modifier.weight(1f), size = 20)
-                    ToolButton(R.drawable.space_ic_x, "关闭提示", onClick = { store.message = null })
+                store.message?.let { text ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp)
+                            .background(PicoTheme.colorScheme.fillSecondary).padding(start = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Label(text, Modifier.weight(1f), size = 20)
+                        ToolButton(R.drawable.space_ic_x, "关闭提示", onClick = { store.message = null })
+                    }
                 }
             }
         }
     }
+    if (store.windowFullscreen) return
     if (store.panel == SidePanel.ACCOUNT || store.panel == SidePanel.SETTINGS || store.panel == SidePanel.PHONE) {
         Sheet(
             modifier = Modifier.width(672.dp),
@@ -294,24 +400,13 @@ private fun NavigationCapsule(
 }
 
 @Composable
-private fun Header(store: SpaceStore, windowSize: DpSize, onBrowse: () -> Unit) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    fun resize(vertical: Boolean) {
-        val width = if (vertical) 900.dp else 1600.dp
-        val height = if (vertical) 1200.dp else 1000.dp
-        if (!SpatialContainerUtils.resizeCurrentWindowContainer(
-                context, with(density) { width.roundToPx() }, with(density) { height.roundToPx() },
-            )) {
-            store.message = "暂时无法调整窗口尺寸"
-        }
-    }
+private fun Header(store: SpaceStore, windowSize: DpSize, onResize: (DpSize) -> Unit, onBrowse: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            "MyDouyin Space", Modifier.weight(1f), color = Foreground,
+            "MVideo Space", Modifier.weight(1f), color = Foreground,
             style = PicoTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (store.core is Load.Ready) {
@@ -328,12 +423,12 @@ private fun Header(store: SpaceStore, windowSize: DpSize, onBrowse: () -> Unit) 
         }
         SegmentControl(Modifier.width(192.dp)) {
             SegmentItem(
-                selected = windowSize == DpSize(1600.dp, 1000.dp),
-                onClick = { resize(false) }, title = { Text("横屏") },
+                selected = windowSize == WindowLayout.landscape,
+                onClick = { onResize(WindowLayout.landscape) }, title = { Text("横屏") },
             )
             SegmentItem(
-                selected = windowSize == DpSize(900.dp, 1200.dp),
-                onClick = { resize(true) }, title = { Text("竖屏") },
+                selected = windowSize == WindowLayout.portrait,
+                onClick = { onResize(WindowLayout.portrait) }, title = { Text("竖屏") },
             )
         }
     }
@@ -344,6 +439,7 @@ private fun Library(
     store: SpaceStore,
     modifier: Modifier,
     gridState: LazyGridState,
+    columns: Int,
     onOpen: (MediaCard) -> Unit,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -405,7 +501,7 @@ private fun Library(
                     )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
+                        columns = GridCells.Fixed(columns),
                         state = gridState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -471,14 +567,28 @@ private fun MediaTile(card: MediaCard, store: SpaceStore, selected: Boolean, onC
 }
 
 @Composable
+private fun FullscreenViewer(store: SpaceStore) {
+    Box(Modifier.fillMaxSize().background(Color.Black).semantics { contentDescription = "视频画面" }) {
+        SpatialVideoSurface(store.playback.player, store.playback.videoAspect, Modifier.fillMaxSize())
+        Box(Modifier.align(Alignment.TopEnd).padding(20.dp).offset(z = 10.dp)) {
+            ToolButton(
+                R.drawable.space_ic_minimize, "退出窗口内全屏",
+                onClick = store::toggleWindowFullscreen,
+            )
+        }
+    }
+}
+
+@Composable
 private fun Viewer(
     store: SpaceStore,
     modifier: Modifier,
     onClose: () -> Unit,
-    showDetails: Boolean = true,
+    onVideoSize: (DpSize) -> Unit = {},
     onDetails: () -> Unit = {},
 ) {
     val playback = store.playback
+    val density = LocalDensity.current
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     LaunchedEffect(playback.player) {
@@ -539,14 +649,17 @@ private fun Viewer(
                 Text(if (store.preparingPicoPlaylist) "正在准备播放列表" else "在 PICO 视窗中播放")
             }
             ToolButton(
-                if (store.windowFullscreen) R.drawable.space_ic_minimize else R.drawable.space_ic_maximize,
-                if (store.windowFullscreen) "退出窗口内全屏" else "窗口内全屏",
+                R.drawable.space_ic_maximize, "窗口内全屏",
                 enabled = playback.session != null && !store.resolving && !external,
                 onClick = store::toggleWindowFullscreen,
             )
         }
         Box(
             Modifier.weight(1f).fillMaxWidth()
+                .onSizeChanged { size ->
+                    with(density) { onVideoSize(DpSize(size.width.toDp(), size.height.toDp())) }
+                }
+                .semantics { contentDescription = "视频画面" }
                 .then(if (external) Modifier else Modifier.background(Color.Black)),
             contentAlignment = Alignment.Center,
         ) {
@@ -567,11 +680,13 @@ private fun Viewer(
                 SpatialVideoSurface(playback.player, playback.videoAspect, Modifier.fillMaxSize())
             }
             if (!external) {
-                when {
-                    store.resolving -> Status("正在打开视频", busy = true)
-                    store.playError != null -> Status(store.playError.orEmpty(), retry = store::retryPlayback)
-                    playback.error != null -> Status(playback.error.orEmpty(), retry = store::retryPlayback)
-                    playback.buffering -> CircularProgressIndicator()
+                Box(Modifier.offset(z = 10.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        store.resolving -> Status("正在打开视频", busy = true)
+                        store.playError != null -> Status(store.playError.orEmpty(), retry = store::retryPlayback)
+                        playback.error != null -> Status(playback.error.orEmpty(), retry = store::retryPlayback)
+                        playback.buffering -> CircularProgressIndicator()
+                    }
                 }
             }
             if (!external && store.settings.subtitlesEnabled) {
@@ -579,26 +694,27 @@ private fun Viewer(
                 if (lines.isNotEmpty()) {
                     Text(
                         lines.joinToString("\n"),
-                        Modifier.align(Alignment.BottomCenter).padding(18.dp).background(Color(0xB3000000)).padding(12.dp),
+                        Modifier.align(Alignment.BottomCenter).padding(18.dp).offset(z = 10.dp)
+                            .background(Color(0xB3000000)).padding(12.dp),
                         color = Color.White, fontSize = 24.sp, lineHeight = 31.sp, textAlign = TextAlign.Center,
                     )
                 }
             }
         }
         if (!external) PlayerControls(store, position, duration)
-        if (!store.windowFullscreen) Row(
+        Row(
             Modifier.fillMaxWidth().padding(vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             SegmentControl(Modifier.width(216.dp)) {
                 SegmentItem(
                     selected = store.panel != SidePanel.COMMENTS,
-                    onClick = { store.panel = SidePanel.DETAILS; if (!showDetails) onDetails() },
+                    onClick = { store.panel = SidePanel.DETAILS; onDetails() },
                     title = { Text("详情") },
                 )
                 SegmentItem(
                     selected = store.panel == SidePanel.COMMENTS,
-                    onClick = { store.showComments(); if (!showDetails) onDetails() },
+                    onClick = { store.showComments(); onDetails() },
                     title = { Text("评论") },
                 )
             }
@@ -618,12 +734,6 @@ private fun Viewer(
                     onClick = { store.interact(InteractAction.COLLECT) },
                 )
             }
-        }
-        if (showDetails && !store.windowFullscreen) Box(Modifier.fillMaxWidth().height(216.dp)) {
-            SidePanelContent(
-                store, Modifier.fillMaxSize(),
-                panel = if (store.panel == SidePanel.COMMENTS) SidePanel.COMMENTS else SidePanel.DETAILS,
-            )
         }
     }
 }

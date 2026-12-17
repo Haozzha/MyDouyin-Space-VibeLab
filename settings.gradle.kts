@@ -27,6 +27,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MyDouyinSpace"
+rootProject.name = "MVideoSpace"
 
 include(":app")

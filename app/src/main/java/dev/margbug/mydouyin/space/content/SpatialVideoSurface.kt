@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.ecs.SortAsUIElementComponent
 import com.pico.spatial.core.ecs.VideoComponent
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MaterialCullingMode
@@ -24,8 +24,11 @@ import com.pico.spatial.core.ecs.resource.SurfaceRenderTexture
 import com.pico.spatial.core.ecs.resource.VideoMaterial
 import com.pico.spatial.core.ecs.video.VideoDimensionMode
 import com.pico.spatial.core.math.Color4
-import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.foundation.layout.DepthAlignment
+import com.pico.spatial.ui.foundation.layout.alignDepth
+import com.pico.spatial.ui.foundation.layout.offset
+import com.pico.spatial.ui.foundation.layout.requiredDepth
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +45,10 @@ fun SpatialVideoSurface(
     val ratio = aspectRatio.takeIf { it.isFinite() && it > 0f } ?: (9f / 16f)
     val converter = LocalPhysicalLengthConverter.current
 
-    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(
+        modifier = modifier.alignDepth(DepthAlignment.DepthBack),
+        contentAlignment = Alignment.Center,
+    ) {
         val availableWidth = maxWidth.takeIf { it.value.isFinite() } ?: 600.dp
         val availableHeight =
             maxHeight.takeIf { it.value.isFinite() } ?: (availableWidth / ratio)
@@ -60,7 +66,7 @@ fun SpatialVideoSurface(
                 }
 
                 SpatialView(
-                    modifier = Modifier.size(videoWidth, videoHeight),
+                    modifier = Modifier.size(videoWidth, videoHeight).requiredDepth(0.dp).offset(z = 1.dp),
                     initial = { content, _ ->
                         withContext(Dispatchers.Main.immediate) {
                             binding.create(widthMeters, heightMeters, ratio)?.let {
@@ -116,7 +122,7 @@ private class SpatialVideoBinding(private val player: ExoPlayer) {
             val videoEntity = Entity().also {
                 entity = it
                 it.components.set(VideoComponent(videoMesh, videoMaterial))
-                it.components[TransformComponent::class.java]?.setPosition(Vector3(0f, 0f, -0.25f))
+                it.components.set(SortAsUIElementComponent(distanceBias = 0f))
             }
             surface = checkNotNull(videoTexture.acquireSurface()) {
                 "PICO could not create a video rendering surface"

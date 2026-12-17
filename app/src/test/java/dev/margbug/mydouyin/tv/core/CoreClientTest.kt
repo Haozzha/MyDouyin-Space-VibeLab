@@ -105,7 +105,7 @@ class CoreClientTest {
         val queue = client.createPlayQueue(listOf(
             PlayRequest(Mode.DOUYIN, "first"),
             PlayRequest(Mode.BILI, "second", episodeIndex = 2),
-        ))
+        ), prepareIndex = 1)
         assertEquals("queue-1", queue.id)
         assertTrue(queue.urls[1].endsWith("/1/stream"))
         val create = server.takeRequest()
@@ -115,6 +115,7 @@ class CoreClientTest {
         val sent = CoreJson.decodeFromString(PlayQueueRequest.serializer(), create.body.readUtf8())
         assertEquals(listOf("first", "second"), sent.items.map { it.id })
         assertEquals(2, sent.items[1].episodeIndex)
+        assertEquals(1, sent.prepareIndex)
         server.enqueue(json("""{"ok":true}"""))
         client.deletePlayQueue(queue.id)
         val delete = server.takeRequest()

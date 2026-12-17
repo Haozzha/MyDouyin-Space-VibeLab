@@ -50,7 +50,7 @@ class GalleryLayoutTest {
     private val evidence = mutableListOf<String>()
 
     @Test
-    fun nativeCapsuleAndTwoColumnGalleryFitLandscapePortraitAndMinimumWindows() {
+    fun nativeCapsuleAndResponsiveGalleryFitLandscapePortraitAndMinimumWindows() {
         val service = automation.serviceInfo
         val originalFlags = service.flags
         automation.serviceInfo = service.apply {
@@ -64,7 +64,7 @@ class GalleryLayoutTest {
         val originalPage = onMain { app.store.page }
         val client = onMain { checkNotNull(app.store.client) }
         val requested = ConcurrentHashMap.newKeySet<String>()
-        val covers = List(4) { index -> thumbnail(index) }
+        val covers = List(8) { index -> thumbnail(index) }
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
@@ -78,7 +78,7 @@ class GalleryLayoutTest {
             }
             start()
         }
-        val cards = List(4) { index ->
+        val cards = List(8) { index ->
             MediaCard(
                 source = Mode.DOUYIN,
                 id = "$prefix-$index",
@@ -106,7 +106,7 @@ class GalleryLayoutTest {
                 cards.all { expected -> shown.any { it.id == expected.id } }
             }
             val orderedCards = onMain {
-                (app.store.catalog as Load.Ready).value.cards.take(4)
+                (app.store.catalog as Load.Ready).value.cards.take(8)
             }
             assertTrue("Fixture history entries are not the most recent cards",
                 orderedCards.all { shown -> cards.any { it.id == shown.id } })
@@ -115,25 +115,30 @@ class GalleryLayoutTest {
                 resize(width, height)
                 click("刷新")
                 awaitMain("History did not reload") { app.store.catalog is Load.Ready }
-                val firstRow = orderedCards.take(2).map { control(it.title) }.sortedBy { it.bounds.left }
-                val firstBounds = orderedCards.take(2).associate { it.title to Rect(control(it.title).bounds) }
+                val columns = if (width > height) 4 else 2
+                val firstCards = orderedCards.take(columns)
+                val lastCards = orderedCards.takeLast(columns)
+                val firstRow = firstCards.map { control(it.title) }.sortedBy { it.bounds.left }
+                val firstBounds = firstCards.associate { it.title to Rect(control(it.title).bounds) }
                 assertRow(firstRow, "$width x $height first row")
                 assertCapsule(firstRow.first().windowId)
-                await("Gallery did not request the first two fixture thumbnails") {
-                    orderedCards.take(2).all { shown ->
+                await("Gallery did not request the first $columns fixture thumbnails") {
+                    firstCards.all { shown ->
                         val index = cards.indexOfFirst { it.id == shown.id }
                         requested.contains("/$prefix/$index.png")
                     }
                 }
                 capture("$width-$height-first-row")
                 val expectedHeight = firstRow.first().bounds.height()
-                val scrolled = !orderedCards.drop(2).all { fullyVisible(it.title, expectedHeight) }
-                if (scrolled) scrollOneRow(firstRow)
-                await("Second gallery row is not visible at $width x $height") {
-                    orderedCards.drop(2).all { fullyVisible(it.title, expectedHeight) }
+                val scrolled = !lastCards.all { fullyVisible(it.title, expectedHeight) }
+                repeat(6) {
+                    if (!lastCards.all { fullyVisible(it.title, expectedHeight) }) scrollOneRow(firstRow)
                 }
-                val secondRow = orderedCards.drop(2).map { control(it.title) }.sortedBy { it.bounds.left }
-                assertRow(secondRow, "$width x $height second row")
+                await("Last gallery row is not visible at $width x $height") {
+                    lastCards.all { fullyVisible(it.title, expectedHeight) }
+                }
+                val secondRow = lastCards.map { control(it.title) }.sortedBy { it.bounds.left }
+                assertRow(secondRow, "$width x $height last row")
                 assertEquals("Rows are split between windows", firstRow.first().windowId, secondRow.first().windowId)
                 for (index in firstRow.indices) {
                     assertTrue("Column moved between rows at $width x $height",
@@ -143,7 +148,7 @@ class GalleryLayoutTest {
                 capture("$width-$height-second-row")
                 evidence += "$width x $height first=${firstRow.map { it.bounds }} second=${secondRow.map { it.bounds }}"
                 if (scrolled) {
-                    val savedBounds = orderedCards.drop(2).associate { it.title to Rect(control(it.title).bounds) }
+                    val savedBounds = lastCards.associate { it.title to Rect(control(it.title).bounds) }
                     click("正在播放")
                     control("播放")
                     click("观看记录")
@@ -154,7 +159,7 @@ class GalleryLayoutTest {
                     capture("$width-$height-restored-history")
                     checkedScrollRetention = true
                     evidence += "$width x $height retained=${savedBounds.values}"
-                    repeat(3) {
+                    repeat(6) {
                         if (!firstBounds.all { (title, bounds) -> hasBounds(title, bounds) }) {
                             scrollOneRow(secondRow, forward = false)
                         }
@@ -188,12 +193,14 @@ class GalleryLayoutTest {
     }
 
     private fun assertRow(row: List<Control>, label: String) {
-        assertEquals("Fixture cards are split between windows", row[0].windowId, row[1].windowId)
-        assertTrue("Gallery row is not aligned at $label: ${row.map { it.bounds }}",
-            abs(row[0].bounds.top - row[1].bounds.top) <= 4)
-        assertTrue("Gallery columns overlap at $label", row[0].bounds.right <= row[1].bounds.left)
-        assertTrue("Gallery columns differ in width at $label",
-            abs(row[0].bounds.width() - row[1].bounds.width()) <= 4)
+        for ((left, right) in row.zipWithNext()) {
+            assertEquals("Fixture cards are split between windows", left.windowId, right.windowId)
+            assertTrue("Gallery row is not aligned at $label: ${row.map { it.bounds }}",
+                abs(left.bounds.top - right.bounds.top) <= 4)
+            assertTrue("Gallery columns overlap at $label", left.bounds.right <= right.bounds.left)
+            assertTrue("Gallery columns differ in width at $label",
+                abs(left.bounds.width() - right.bounds.width()) <= 4)
+        }
         row.forEach { target ->
             assertTrue("Gallery card is outside its viewport at $label: ${target.bounds} / ${target.viewport}",
                 target.viewport.contains(target.bounds))
@@ -335,7 +342,7 @@ class GalleryLayoutTest {
         val colors = intArrayOf(Color.rgb(235, 75, 55), Color.rgb(45, 170, 100), Color.rgb(45, 125, 230), Color.rgb(220, 65, 180))
         val bitmap = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {
-            drawColor(colors[index])
+            drawColor(colors[index % colors.size])
             drawRect(40f, 40f, 280f, 320f, Paint().apply { color = Color.WHITE })
             drawCircle(450f, 180f, 105f, Paint().apply { color = Color.BLACK })
         }

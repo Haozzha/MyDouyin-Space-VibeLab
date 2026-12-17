@@ -13,8 +13,8 @@ android {
         applicationId = "dev.margbug.mydouyin.space"
         minSdk = 35
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.0-space"
+        versionCode = 6
+        versionName = "0.4.1-space"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
     }

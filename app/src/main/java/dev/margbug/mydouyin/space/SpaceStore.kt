@@ -399,7 +399,7 @@ class SpaceStore(private val context: Context) {
             var queueId: String? = null
             var launched = false
             try {
-                val queue = connection.createPlayQueue(requests)
+                val queue = connection.createPlayQueue(requests, prepareIndex = selectedIndex)
                 queueId = queue.id
                 require(queue.urls.size == cards.size) { "播放列表地址数量不匹配" }
                 val items = cards.mapIndexed { index, card ->
@@ -462,7 +462,7 @@ class SpaceStore(private val context: Context) {
     }
 
     fun toggleWindowFullscreen() {
-        if (playback.session == null || playbackDestination != PlaybackDestination.EMBEDDED) return
+        if (!windowFullscreen && (playback.session == null || playbackDestination != PlaybackDestination.EMBEDDED)) return
         windowFullscreen = !windowFullscreen
     }
 
